@@ -1,0 +1,83 @@
+/**
+ * API server config — validated at module load via Zod (see src/env.ts).
+ */
+import { parseApiEnv } from "./env.js";
+
+const env = parseApiEnv();
+
+export type NodeEnv = typeof env.NODE_ENV;
+
+function requireString(name: string): string {
+  const raw = process.env[name];
+  if (!raw || raw.trim() === "") {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return raw.trim();
+}
+
+// Note: ADMIN_TOKEN is deprecated. Use AdminIdentity model for rotatable credentials.
+
+export const config = {
+  /**
+   * Current runtime environment. Constrained to development | test | production.
+   * Configured via NODE_ENV (default: development).
+   */
+  nodeEnv: env.NODE_ENV,
+  /**
+   * TCP port the API server binds to.
+   * Must be a positive integer in the range 1–65535.
+   * Configured via PORT (default: 3000).
+   */
+  port: env.PORT,
+  /**
+   * PostgreSQL connection string for the primary database.
+   * Must be a valid postgresql:// or postgres:// URL.
+   * Configured via DATABASE_URL — startup fails if missing or malformed.
+   * Never logged in full to avoid leaking credentials.
+   */
+  databaseUrl: env.DATABASE_URL,
+  /**
+   * Max connections in the pg.Pool backing the Prisma adapter (#806).
+   * Configured via DATABASE_POOL_SIZE (default: 10). See .env.example for
+   * recommended values per environment.
+   */
+  databasePoolSize: env.DATABASE_POOL_SIZE,
+  /**
+   * Read-only PostgreSQL connection string for analytics/reporting queries (#743).
+   * Intended to point at a read replica so heavy analytical queries don't
+   * compete with the primary's write/OLTP workload.
+   * Configured via ANALYTICS_DATABASE_URL — falls back to `databaseUrl` when unset.
+   * Never logged in full to avoid leaking credentials.
+   */
+  analyticsDatabaseUrl: env.ANALYTICS_DATABASE_URL,
+  /**
+   * @deprecated Use AdminIdentity model for rotatable credentials.
+   * Configured via ADMIN_TOKEN (legacy, no longer validated at startup).
+   */
+  get adminToken(): string {
+    return process.env.ADMIN_TOKEN || "";
+  },
+  /**
+   * Feature flag: whether the matching engine accepts and matches new orders (#744).
+   * When false, startup order-book hydration is skipped and placeOrder()
+   * rejects with 503 Service Unavailable. Order cancellation is unaffected.
+   * Configured via MATCHING_ENGINE_ENABLED (accepts "true" | "false", default: true).
+   */
+  matchingEngineEnabled: env.MATCHING_ENGINE_ENABLED,
+  /**
+   * Duration of the oracle resolution challenge window in seconds.
+   * Must be a positive integer. All window boundary calculations use UTC.
+   * Configured via ORACLE_CHALLENGE_WINDOW_SECONDS (default: 86400 = 24 h).
+   */
+  oracle: {
+    challengeWindowSeconds: env.ORACLE_CHALLENGE_WINDOW_SECONDS,
+    /**
+     * How often the oracle scheduler polls for ingestion and resolution checks (ms).
+     * Recommended default: 30 000 ms (30 seconds).
+     * Lower bound: 5 000 ms — prevents runaway polling under misconfiguration.
+     * Upper bound: 3 600 000 ms (1 hour) — ensures checks are not indefinitely delayed.
+     * Configured via ORACLE_POLL_INTERVAL_MS.
+     */
+    pollIntervalMs: env.ORACLE_POLL_INTERVAL_MS,
+  },
+} as const;
